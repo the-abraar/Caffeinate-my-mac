@@ -1,0 +1,35 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test-and-build:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: .build
+          key: spm-${{ runner.os }}-${{ hashFiles('Package.swift', 'Package.resolved') }}
+          restore-keys: spm-${{ runner.os }}-
+      - run: swift --version
+      - name: swift test
+        run: swift test
+      - name: build.sh (universal app, ad-hoc signed)
+        run: ./build.sh
+      - name: Check the bundle
+        run: |
+          codesign --verify --deep --strict Caffeinate.app
+          lipo -archs Caffeinate.app/Contents/MacOS/Caffeinate | grep -q arm64
+          lipo -archs Caffeinate.app/Contents/MacOS/Caffeinate | grep -q x86_64
