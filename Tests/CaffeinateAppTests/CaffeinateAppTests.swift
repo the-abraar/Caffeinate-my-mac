@@ -492,7 +492,9 @@ final class CaffeinateManagerTests: XCTestCase {
 
     override func tearDown() {
         manager.stop()  // also stops the real /usr/bin/caffeinate child
+        manager.awakeWhileAgentsWork = false  // drops the agent hold's caffeinate too
         UserDefaults.standard.removeObject(forKey: "agentIdleMinutes")
+        UserDefaults.standard.removeObject(forKey: "awakeWhileAgentsWork")
         try? FileManager.default.removeItem(at: dir)
     }
 
@@ -617,6 +619,29 @@ final class CaffeinateManagerTests: XCTestCase {
         manager.tick()
         XCTAssertFalse(manager.isActive)
         XCTAssertEqual(manager.history.first?.reason, "Agents idle")
+    }
+
+    /// "Awake while agents work": held while agents work, released N min after, never when off.
+    func testAgentHoldIsOptInAndReleasesAfterIdle() {
+        let t0 = Date()
+        manager.agentsPolled(["Claude Code"], now: t0)
+        XCTAssertFalse(manager.holdingForAgents)  // off by default
+        manager.awakeWhileAgentsWork = true
+        manager.agentIdleMinutes = 5
+        manager.agentsPolled(["Claude Code", "swift build"], now: t0)
+        XCTAssertTrue(manager.holdingForAgents)
+        XCTAssertEqual(manager.agentHoldUntil, t0.addingTimeInterval(300))
+        XCTAssertEqual(Set(manager.agentHoldReasons.map(\.label)), ["Claude Code", "swift build"])
+        manager.agentsPolled([], now: t0 + 299)
+        XCTAssertTrue(manager.holdingForAgents)
+        XCTAssertTrue(manager.agentHoldReasons.isEmpty)  // nothing working; only the idle wait holds it
+        manager.agentsPolled([], now: t0 + 300)
+        XCTAssertFalse(manager.holdingForAgents)
+        XCTAssertNil(manager.agentHoldUntil)
+        manager.agentsPolled(["Codex"], now: t0 + 400)
+        XCTAssertTrue(manager.holdingForAgents)
+        manager.awakeWhileAgentsWork = false
+        XCTAssertFalse(manager.holdingForAgents)
     }
 
     /// Phase 3: each dropout shows in the session summary with its time.
