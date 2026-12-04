@@ -677,7 +677,7 @@ final class CaffeinateManager: ObservableObject {
 
     private static func clock() -> String { timeFormatter.string(from: Date()) }
 
-    private static let timeFormatter: DateFormatter = {
+    static let timeFormatter: DateFormatter = {
         let f = DateFormatter()
         f.timeStyle = .short
         return f
