@@ -1,14 +1,17 @@
 import Foundation
 import CoreServices
 
-/// Notices Claude Code and Codex working: a transcript (.jsonl) write, or CPU in an agent's
-/// process tree. The CPU check covers long tool calls (builds, tests) that write nothing until done.
+/// Notices Claude Code and Codex working: a transcript (.jsonl) write, or CPU or a build/test
+/// tool in an agent's process tree (AgentDetector). The process check covers long tool calls that
+/// write nothing until done.
 final class AgentWatcher {
     static let grace: TimeInterval = 120  // counts as working if active this recently
-    static let busyCPU = 5.0              // % across an agent's whole process tree
 
     private(set) var lastActivity: Date?
+    /// Labels from the last poll (see AgentDetector), e.g. ["Claude Code", "swift build"].
+    private(set) var active: Set<String> = []
     var onActivity: (() -> Void)?
+    var onPoll: ((Set<String>) -> Void)?
     private var stream: FSEventStreamRef?
     private var timer: Timer?
 
@@ -23,28 +26,17 @@ final class AgentWatcher {
         return (claude + ["\(home.path)/.codex/sessions"]).filter { FileManager.default.fileExists(atPath: $0) }.sorted()
     }
 
-    /// Total %CPU of every claude/codex process and all its descendants, from
-    /// `ps -axo pid=,ppid=,%cpu=,comm=`.
-    static func agentTreeCPU(psOutput: String) -> Double {
-        var cpu: [Int32: Double] = [:]
-        var children: [Int32: [Int32]] = [:]
-        var stack: [Int32] = []
-        for line in psOutput.split(separator: "\n") {
-            let f = line.split(separator: " ", maxSplits: 3, omittingEmptySubsequences: true)
-            guard f.count == 4, let pid = Int32(f[0]), let ppid = Int32(f[1]), let c = Double(f[2]) else { continue }
-            cpu[pid] = c
-            children[ppid, default: []].append(pid)
-            let name = f[3].split(separator: "/").last ?? ""
-            if name == "claude" || name == "codex" { stack.append(pid) }
+    /// Write times of every transcript under `roots` (read-only stat, never opened).
+    static func transcriptTimes(roots: [String]) -> [(agent: String, modified: Date)] {
+        roots.flatMap { root -> [(agent: String, modified: Date)] in
+            let agent = root.contains("/.codex/") ? "Codex" : "Claude Code"
+            let files = FileManager.default.enumerator(at: URL(fileURLWithPath: root), includingPropertiesForKeys: [.contentModificationDateKey])
+            return (files?.allObjects as? [URL] ?? []).compactMap { url in
+                guard url.pathExtension == "jsonl",
+                      let date = try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate else { return nil }
+                return (agent, date)
+            }
         }
-        var seen = Set<Int32>()  // nested agents (subagents) would otherwise count twice
-        var total = 0.0
-        while let pid = stack.popLast() {
-            guard seen.insert(pid).inserted else { continue }
-            total += cpu[pid] ?? 0
-            stack += children[pid] ?? []
-        }
-        return total
     }
 
     func start() {
@@ -72,9 +64,14 @@ final class AgentWatcher {
 
     private func poll() {
         DispatchQueue.global(qos: .utility).async { [weak self] in
-            let out = LidControl.run("/bin/ps", ["-axo", "pid=,ppid=,%cpu=,comm="]).output
-            guard Self.agentTreeCPU(psOutput: out) >= Self.busyCPU else { return }
-            DispatchQueue.main.async { self?.mark() }
+            let procs = AgentDetector.parse(LidControl.run("/bin/ps", ["-axwwo", "pid=,ppid=,%cpu=,args="]).output)
+            let found = AgentDetector.active(procs, transcripts: Self.transcriptTimes(roots: Self.transcriptRoots()))
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.active = found
+                if !found.isEmpty { self.mark() }
+                self.onPoll?(found)
+            }
         }
     }
 
