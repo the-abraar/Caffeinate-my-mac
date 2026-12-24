@@ -254,6 +254,7 @@ cd Caffeinate-my-mac
 swift test            # unit tests, the failsafe script and the CLI
 ./build.sh            # builds a universal, ad-hoc signed Caffeinate.app
 ./build.sh --install  # ...and copies it to /Applications
+./lid-test.sh         # guided lid tests 1-6 from plan.md, on battery (--dry-run to rehearse)
 ```
 
 ### How it works
@@ -280,6 +281,7 @@ Package.swift                          # Swift package: app, widget, tests
 Info.plist                             # App bundle metadata, caffeinate-my-mac:// URL scheme
 WidgetInfo.plist, Widget.entitlements  # Widget extension metadata + sandbox entitlements
 build.sh                               # Builds + ad-hoc signs Caffeinate.app (with widget)
+lid-test.sh                            # Guided lid tests on a real MacBook, with a dry run
 Resources/
   failsafe.sh                          # LaunchAgent: restores sleep if the app dies mid-session
   caffeinate-my-mac                    # Command-line wrapper around the URL scheme

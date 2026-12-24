@@ -312,6 +312,52 @@ final class CLITests: XCTestCase {
     }
 }
 
+/// lid-test.sh against its simulated Mac. The real run needs a person and a lid.
+final class LidTestScriptTests: XCTestCase {
+    private let script = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        .appendingPathComponent("lid-test.sh")
+
+    private func dryRun(fault: Int, only: String...) throws -> (status: Int32, failed: Set<String>, passed: Set<String>) {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/bin/bash")
+        p.arguments = [script.path, "--dry-run"] + only
+        p.environment = ["PATH": "/usr/bin:/bin", "HOME": NSTemporaryDirectory(), "LID_TEST_FAULT": "\(fault)"]
+        let pipe = Pipe()
+        p.standardOutput = pipe
+        try p.run()
+        let out = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        p.waitUntilExit()
+        func tests(_ verdict: String) -> Set<String> {
+            Set(out.split(separator: "\n").compactMap { line in
+                line.range(of: "\(verdict)  test ").map { String(line[$0.upperBound...].prefix(1)) }
+            })
+        }
+        return (p.terminationStatus, tests("FAIL"), tests("PASS"))
+    }
+
+    func testHealthyMacPassesAllSix() throws {
+        let r = try dryRun(fault: 0)
+        XCTAssertEqual(r.status, 0)
+        XCTAssertEqual(r.failed, [])
+        XCTAssertEqual(r.passed, ["1", "2", "3", "4", "5", "6"])
+    }
+
+    func testEachFaultFailsItsOwnTestOnly() throws {
+        for n in 1...6 {
+            let r = try dryRun(fault: n)
+            XCTAssertEqual(r.status, 1, "fault \(n)")
+            XCTAssertEqual(r.failed, ["\(n)"], "fault \(n)")
+        }
+    }
+
+    func testRefusesWhenLidModeWasNeverSetUp() throws {
+        let r = try dryRun(fault: 7, only: "6")
+        XCTAssertEqual(r.status, 1)
+        XCTAssertEqual(r.passed.union(r.failed), [])
+    }
+}
+
 final class LogicTests: XCTestCase {
     func testAgentTreeCPU() {
         let ps = """

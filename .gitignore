@@ -1,6 +1,7 @@
 .build/
 .swiftpm/
 Caffeinate.app/
+lid-test-results.txt
 *.xcuserstate
 *.iconset/
 .DS_Store
