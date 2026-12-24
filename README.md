@@ -11,6 +11,7 @@ until your AI agents finish, with the lid closed in your bag.
 ![platform](https://img.shields.io/badge/macOS-13%2B-blue)
 ![arch](https://img.shields.io/badge/Apple%20Silicon%20%2B%20Intel-universal-green)
 ![license](https://img.shields.io/badge/license-MIT-lightgrey)
+[![CI](https://github.com/the-abraar/Caffeinate-my-mac/actions/workflows/ci.yml/badge.svg)](https://github.com/the-abraar/Caffeinate-my-mac/actions/workflows/ci.yml)
 
 > **Personal tool, not a supported product.** I built this for my own Mac and share the
 > source under the MIT license. There is no support or update channel, but contributions are
