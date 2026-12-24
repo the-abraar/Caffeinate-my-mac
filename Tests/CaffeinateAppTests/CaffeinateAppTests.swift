@@ -318,10 +318,10 @@ final class LidTestScriptTests: XCTestCase {
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         .appendingPathComponent("lid-test.sh")
 
-    private func dryRun(fault: Int) throws -> (status: Int32, failed: Set<String>, passed: Set<String>) {
+    private func dryRun(fault: Int, only: String...) throws -> (status: Int32, failed: Set<String>, passed: Set<String>) {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/bin/bash")
-        p.arguments = [script.path, "--dry-run"]
+        p.arguments = [script.path, "--dry-run"] + only
         p.environment = ["PATH": "/usr/bin:/bin", "HOME": NSTemporaryDirectory(), "LID_TEST_FAULT": "\(fault)"]
         let pipe = Pipe()
         p.standardOutput = pipe
@@ -349,6 +349,12 @@ final class LidTestScriptTests: XCTestCase {
             XCTAssertEqual(r.status, 1, "fault \(n)")
             XCTAssertEqual(r.failed, ["\(n)"], "fault \(n)")
         }
+    }
+
+    func testRefusesWhenLidModeWasNeverSetUp() throws {
+        let r = try dryRun(fault: 7, only: "6")
+        XCTAssertEqual(r.status, 1)
+        XCTAssertEqual(r.passed.union(r.failed), [])
     }
 }
 

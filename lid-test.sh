@@ -58,9 +58,10 @@ sleeps() {
 
 if [ -n "$dry" ]; then
     # Simulated Mac: `after N cmd` schedules cmd, pause moves the clock. LID_TEST_FAULT=<n> breaks
-    # test n, so the unit test can see that each check is able to fail.
+    # test n, so the unit test can see that each check is able to fail. 7: never set up.
     fault="${LID_TEST_FAULT:-0}"
     T=1000000 events="" slept="" sim_sd=0 sim_lid=open sim_power=battery sim_setup=1
+    [ "$fault" != 7 ] || sim_setup=0
     after() { events+="$((T + $1)) $2"$'\n'; }
     pause() {
         T=$((T + $1))
@@ -204,6 +205,8 @@ run ./build.sh --install, open the new one and use Settings > Set Up."
     printf '\n%s, macOS %s, %s, Caffeinate %s, battery %s%%\n' "$(date '+%F %H:%M')" "$(sw_vers -productVersion)" \
         "$(sysctl -n hw.model)" "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" "$percent" >>"$results"
 fi
+# Test 6 looks for the setup being gone, so it would pass on a Mac that never had one.
+has_setup || die "Lid mode isn't set up. Open Caffeinate, use Settings > Set Up, then run this again."
 trap cleanup EXIT
 trap 'exit 130' INT TERM HUP
 
@@ -212,10 +215,11 @@ trap 'exit 130' INT TERM HUP
 if wants 1 || wants 2; then
     echo
     echo "Tests 1 and 2: awake with the lid closed, then asleep when the timer ends (16 min)"
-    echo "   Set a 15 minute timer on your phone. Close the lid right after pressing Enter, leave it"
-    echo "   shut until the phone rings, then open it and unlock."
-    press_enter "Press Enter, then close the lid."
+    echo "   Set a 15 minute timer on your phone. Close the lid when this says so, leave it shut until"
+    echo "   the phone rings, then open it and unlock."
+    press_enter "Press Enter to start the session. Keep the lid open for now."
     start_session 12m
+    echo "   The session is on. Now close the lid."
     if [ -n "$dry" ]; then
         after 20 "set_lid closed"
         [ "$fault" != 1 ] || after 100 "nap 120"
@@ -259,10 +263,11 @@ fi
 if wants 4; then
     echo
     echo "Test 4: charger in and out with the lid closed (3 min)"
-    echo "   Have the charger at hand, not plugged in. After pressing Enter: close the lid, wait 15 s,"
+    echo "   Have the charger at hand, not plugged in. When this says so: close the lid, wait 15 s,"
     echo "   plug it in, wait 1 min, pull it out, wait 1 min, then open the lid."
-    press_enter "Press Enter, then close the lid."
+    press_enter "Press Enter to start the session. Keep the lid open for now."
     start_session 10m
+    echo "   The session is on. Now close the lid."
     if [ -n "$dry" ]; then
         after 10 "set_lid closed"
         after 30 "plug charger"
