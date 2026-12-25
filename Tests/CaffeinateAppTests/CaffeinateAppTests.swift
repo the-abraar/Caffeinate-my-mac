@@ -500,6 +500,23 @@ final class CaffeinateManagerTests: XCTestCase {
         XCTAssertEqual(manager.history.first?.reason, "Stopped")
     }
 
+    /// Notifications may be refused, so the menu bar itself has to show the countdown.
+    func testMenuBarShowsTheShutdownCountdown() {
+        let label = MenuBarLabel(manager: manager)
+        XCTAssertEqual(label.accessibilityText, "Caffeinate, idle")
+        manager.shutdownCountdown = 42
+        XCTAssertEqual(label.accessibilityText, "Caffeinate, shutting down in 42 seconds, open to cancel")
+    }
+
+    func testRefusedShutdownPermissionSaysWhereToAllowIt() {
+        for granted in [true, false] {
+            let answered = expectation(description: "answered \(granted)")
+            manager.requestShutdownPermission(ask: { granted }) { XCTAssertEqual($0, granted); answered.fulfill() }
+            wait(for: [answered], timeout: 5)
+            XCTAssertEqual(manager.lastSessionSummary.contains("Privacy & Security > Automation"), !granted)
+        }
+    }
+
     /// B2: a cold-launched app handles the CLI's URL before its async setup check has finished.
     func testColdStartLidURLChecksSetupItself() {
         XCTAssertFalse(manager.lidReady)

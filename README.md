@@ -221,7 +221,7 @@ Turn on **Shut down when finished** before you start (timer sessions without lid
 
 - The first time you turn it on, macOS asks to let Caffeinate control **System Events**.
   Click **OK**. You're asked now, so nothing will stop to ask at the end while you're away.
-- When the timer finishes, a 60-second countdown starts (cancel it from the ☕ menu, or with
+- When the timer finishes, a 60-second countdown starts and the menu bar shows ⚠️ with the seconds left (cancel it from the ☕ menu, or with
   `caffeinate-my-mac off`). Then Caffeinate **force-quits every open app and shuts the Mac
   down**. ⚠️ **Unsaved work is lost.** Save your work before you leave.
 - If you clicked *Don't Allow* by mistake, enable it under

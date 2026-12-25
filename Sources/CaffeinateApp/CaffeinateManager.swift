@@ -588,10 +588,16 @@ final class CaffeinateManager: ObservableObject {
 
     /// Triggers the macOS Automation prompt for System Events now, so the shutdown
     /// at the end of an unattended session never stops to ask.
-    func requestShutdownPermission(completion: @escaping (Bool) -> Void) {
+    func requestShutdownPermission(ask: @escaping () -> Bool = { runSystemEvents("get name") },
+                                   completion: @escaping (Bool) -> Void) {
         DispatchQueue.global().async {
-            let granted = Self.runSystemEvents("get name")
-            DispatchQueue.main.async { completion(granted) }
+            let granted = ask()
+            DispatchQueue.main.async {
+                if !granted {
+                    self.lastSessionSummary = "Auto-shutdown is off: allow Caffeinate to control System Events in System Settings > Privacy & Security > Automation"
+                }
+                completion(granted)
+            }
         }
     }
 
@@ -606,7 +612,7 @@ final class CaffeinateManager: ObservableObject {
         }
     }
 
-    private static func runSystemEvents(_ command: String) -> Bool {
+    static func runSystemEvents(_ command: String) -> Bool {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
         p.arguments = ["-e", "tell application \"System Events\" to \(command)"]

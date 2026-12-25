@@ -43,22 +43,32 @@ struct MenuBarLabel: View {
 
     var body: some View {
         HStack(spacing: 4) {
-            Image(systemName: manager.isActive ? "cup.and.saucer.fill" : "cup.and.saucer")
-            if manager.isActive && manager.lidMode {
-                Image(systemName: "laptopcomputer")
-            }
-            if manager.isActive {
-                Text(manager.lidMode && manager.battery != nil
-                     ? "\(manager.remainingText) · \(manager.battery?.percent ?? 0)%"
-                     : manager.remainingText)
+            // The session is over by now, and the notification may be turned off: this is the only sure warning.
+            if let count = manager.shutdownCountdown {
+                Image(systemName: "exclamationmark.triangle.fill")
+                Text("\(count)s")
                     .monospacedDigit()
+            } else {
+                Image(systemName: manager.isActive ? "cup.and.saucer.fill" : "cup.and.saucer")
+                if manager.isActive && manager.lidMode {
+                    Image(systemName: "laptopcomputer")
+                }
+                if manager.isActive {
+                    Text(manager.lidMode && manager.battery != nil
+                         ? "\(manager.remainingText) · \(manager.battery?.percent ?? 0)%"
+                         : manager.remainingText)
+                        .monospacedDigit()
+                }
             }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityText)
     }
 
-    private var accessibilityText: String {
+    var accessibilityText: String {
+        if let count = manager.shutdownCountdown {
+            return "Caffeinate, shutting down in \(count) seconds, open to cancel"
+        }
         guard manager.isActive else { return "Caffeinate, idle" }
         var parts = ["Caffeinate, awake", "\(manager.remainingText) left"]
         if manager.lidMode { parts.append("lid can close") }
