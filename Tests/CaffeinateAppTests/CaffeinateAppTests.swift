@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import CaffeinateApp
 
@@ -515,6 +516,29 @@ final class CaffeinateManagerTests: XCTestCase {
             wait(for: [answered], timeout: 5)
             XCTAssertEqual(manager.lastSessionSummary.contains("Privacy & Security > Automation"), !granted)
         }
+    }
+
+    /// The panel is as tall as its content, but never taller than the screen.
+    func testPanelFitsTheScreen() {
+        func host(maxHeight: CGFloat) -> NSView {
+            NSHostingView(rootView: ContentView(manager: manager, maxHeight: maxHeight))
+        }
+        func height(_ host: NSView) -> CGFloat {
+            for _ in 0..<5 { host.layoutSubtreeIfNeeded(); RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+            return host.fittingSize.height
+        }
+        let window = NSWindow(contentRect: .zero, styleMask: .borderless, backing: .buffered, defer: false)
+        let free = host(maxHeight: .infinity)
+        window.contentView = free
+        let idle = height(free)
+        manager.shutdownCountdown = 42  // adds the banner
+        XCTAssertGreaterThan(height(free), idle + 50)
+        manager.shutdownCountdown = nil
+        XCTAssertEqual(height(free), idle, "shrinks back")
+
+        let small = host(maxHeight: 200)
+        window.contentView = small
+        XCTAssertEqual(height(small), 200)
     }
 
     /// B2: a cold-launched app handles the CLI's URL before its async setup check has finished.

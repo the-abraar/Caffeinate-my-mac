@@ -2,6 +2,7 @@ import SwiftUI
 
 struct ContentView: View {
     @ObservedObject var manager: CaffeinateManager
+    var maxHeight = NSScreen.main?.visibleFrame.height ?? .infinity
 
     enum Ends: String, CaseIterable, Identifiable {
         case timer = "After a timer"
@@ -18,6 +19,7 @@ struct ContentView: View {
     @State private var appPID: pid_t = 0
     @State private var lid: Bool = false
     @State private var shutdownAfter: Bool = false
+    @State private var panelHeight: CGFloat = 480  // until the first layout measures it
 
     private let presets: [(String, Int)] = [
         ("30m", 30 * 60),
@@ -26,7 +28,19 @@ struct ContentView: View {
         ("3h", 3 * 60 * 60)
     ]
 
+    /// Fits the panel to its content, and scrolls once that is taller than the screen (Settings open on a small MacBook).
     var body: some View {
+        ScrollView {
+            panel.background(GeometryReader { geo in
+                Color.clear
+                    .onAppear { panelHeight = geo.size.height }
+                    .onChange(of: geo.size.height) { panelHeight = $0 }
+            })
+        }
+        .frame(width: 320, height: min(panelHeight, maxHeight))
+    }
+
+    private var panel: some View {
         VStack(alignment: .leading, spacing: 14) {
             header
 
