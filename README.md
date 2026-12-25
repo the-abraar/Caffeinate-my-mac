@@ -185,7 +185,7 @@ the name can read them. Leave the field empty to keep alerts local only.
 ### Command line, Shortcuts and agents
 
 ```bash
-ln -s /Applications/Caffeinate.app/Contents/Resources/caffeinate-my-mac ~/.local/bin/
+mkdir -p ~/.local/bin && ln -s /Applications/Caffeinate.app/Contents/Resources/caffeinate-my-mac ~/.local/bin/
 
 caffeinate-my-mac for 45m --lid     # 45 minutes, lid can close
 caffeinate-my-mac until 09:30
@@ -196,6 +196,9 @@ caffeinate-my-mac extend 15m
 caffeinate-my-mac off
 caffeinate-my-mac status --json
 ```
+
+`~/.local/bin` must be on your `PATH`. If the app was installed to `~/Applications`, link from
+`~/Applications/Caffeinate.app/...` instead.
 
 Exit codes: `0` ok, `1` the app refused (for example, the lid setup is missing), `2` bad input,
 `3` no answer from the app within 10 seconds, or macOS can't find the app at all. `extend` and
