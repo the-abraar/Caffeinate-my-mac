@@ -34,6 +34,20 @@ final class CaffeinateManager: ObservableObject {
             updateAgentWatching()
         }
     }
+    /// Opt-in: outside any session, stay awake while agents work, until agentIdleMinutes after.
+    @Published var awakeWhileAgentsWork = UserDefaults.standard.bool(forKey: "awakeWhileAgentsWork") {
+        didSet {
+            UserDefaults.standard.set(awakeWhileAgentsWork, forKey: "awakeWhileAgentsWork")
+            if !awakeWhileAgentsWork { agentTracker = AgentAwakeTracker(); releaseAgentHold() }
+            updateAgentWatching()
+        }
+    }
+    /// What keeps the Mac awake in that mode, longest first; empty when nothing is working.
+    @Published var agentHoldReasons: [(label: String, seconds: Int)] = []
+    /// When the hold ends if nothing else happens; nil when not holding.
+    @Published var agentHoldUntil: Date?
+    private var agentTracker = AgentAwakeTracker()
+    private var agentHold: Process?
     @Published var keepDisplayAwake = UserDefaults.standard.bool(forKey: "keepDisplayAwake") {
         didSet { UserDefaults.standard.set(keepDisplayAwake, forKey: "keepDisplayAwake") }
     }
@@ -115,6 +129,8 @@ final class CaffeinateManager: ObservableObject {
         publishState()  // clears a crashed run's widget state
         Notifier.requestPermission()
         agents.onActivity = { [weak self] in self?.agentActivity() }
+        agents.onPoll = { [weak self] in self?.agentsPolled($0) }
+        updateAgentWatching()
         network.onChange = { [weak self] in self?.networkChanged() }
         network.start()
         powerObserver = PowerInfo.Observer { [weak self] in self?.powerChanged() }
@@ -496,6 +512,31 @@ final class CaffeinateManager: ObservableObject {
         maybeAutoCommute()
     }
 
+    /// Every agent poll (15 s): take or drop the "awake while agents work" hold. Internal for tests.
+    func agentsPolled(_ active: Set<String>, now: Date = Date()) {
+        guard awakeWhileAgentsWork else { return }
+        agentTracker.update(active, now: now)
+        let idle = TimeInterval(agentIdleMinutes * 60)
+        agentHoldReasons = agentTracker.reasons(now: now)
+        guard agentTracker.holds(now: now, idle: idle) else { return releaseAgentHold() }
+        agentHoldUntil = agentTracker.releaseDate(idle: idle)
+        guard agentHold == nil else { return }
+        // Same assertion as a session: caffeinate -i, gone with this app (-w).
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/caffeinate")
+        p.arguments = ["-i", "-w", "\(getpid())"]
+        do { try p.run(); agentHold = p } catch { lastSessionSummary = "Failed to stay awake for agents: \(error.localizedDescription)" }
+    }
+
+    private func releaseAgentHold() {
+        if let p = agentHold, p.isRunning { p.terminate() }
+        agentHold = nil
+        agentHoldUntil = nil
+        agentHoldReasons = []
+    }
+
+    var holdingForAgents: Bool { agentHold != nil }
+
     private func networkChanged() {
         let wasOnHotspot = onHotspot
         onHotspot = network.onHotspot
@@ -535,7 +576,7 @@ final class CaffeinateManager: ObservableObject {
     }
 
     private func updateAgentWatching() {
-        if (autoCommute && onHotspot) || (isActive && ending == .agentsIdle) {
+        if awakeWhileAgentsWork || (autoCommute && onHotspot) || (isActive && ending == .agentsIdle) {
             agents.start()
         } else {
             agents.stop()
@@ -642,7 +683,7 @@ final class CaffeinateManager: ObservableObject {
 
     private static func clock() -> String { timeFormatter.string(from: Date()) }
 
-    private static let timeFormatter: DateFormatter = {
+    static let timeFormatter: DateFormatter = {
         let f = DateFormatter()
         f.timeStyle = .short
         return f

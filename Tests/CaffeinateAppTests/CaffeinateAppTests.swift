@@ -363,7 +363,7 @@ final class LogicTests: XCTestCase {
     func testAgentTreeCPU() {
         let ps = """
           1     0   0.0 /sbin/launchd
-        100     1   1.0 /Users/me/.local/bin/claude
+        100     1   1.0 /Users/me/.local/bin/claude --resume
         101   100  30.0 /bin/zsh
         102   101  12.5 /Applications/Some App.app/Contents/MacOS/Some App
         103   100   0.5 claude
@@ -371,8 +371,64 @@ final class LogicTests: XCTestCase {
         300     1   2.0 codex
         301   300   4.0 node
         """
-        XCTAssertEqual(AgentWatcher.agentTreeCPU(psOutput: ps), 1.0 + 30.0 + 12.5 + 0.5 + 2.0 + 4.0, accuracy: 0.001)
-        XCTAssertEqual(AgentWatcher.agentTreeCPU(psOutput: "  1 0 99.0 /Applications/Claude.app/Contents/MacOS/Claude"), 0)
+        XCTAssertEqual(AgentDetector.active(AgentDetector.parse(ps)), ["Claude Code", "Codex"])
+        XCTAssertEqual(AgentDetector.active(AgentDetector.parse("  1 0 99.0 /Applications/Claude.app/Contents/MacOS/Claude")), [])
+    }
+
+    func testIdleAgentDoesNotCountButItsBuildDoes() {
+        func proc(_ pid: Int32, _ ppid: Int32, _ cpu: Double, _ args: String) -> AgentDetector.Proc {
+            .init(pid: pid, ppid: ppid, cpu: cpu, args: args)
+        }
+        let idle = [proc(10, 1, 0.3, "claude"), proc(11, 10, 0.0, "/bin/zsh")]
+        XCTAssertEqual(AgentDetector.active(idle), [])
+        // A quiet build (waiting on the network) still counts, and is named.
+        let building = idle + [proc(12, 11, 0.1, "/usr/bin/swift build -c release"), proc(13, 12, 0.0, "/usr/bin/swift-build")]
+        XCTAssertEqual(AgentDetector.active(building), ["Claude Code", "swift build"])
+        // npm-installed agents, npm/flutter children.
+        let codex = [proc(20, 1, 0.0, "node /opt/homebrew/bin/codex"), proc(21, 20, 0.0, "node /opt/homebrew/bin/npm run test"),
+                     proc(22, 20, 0.0, "/bin/bash /Users/me/flutter/bin/flutter test")]
+        XCTAssertEqual(AgentDetector.active(codex), ["Codex", "npm test", "flutter test"])
+        // Tools outside an agent's tree (an IDE's flutter daemon, your own npm test) don't count.
+        XCTAssertEqual(AgentDetector.active([proc(30, 1, 40, "/bin/bash /x/flutter daemon"), proc(31, 1, 9, "npm test")]), [])
+        XCTAssertNil(AgentDetector.tool("swift --version"))
+        XCTAssertNil(AgentDetector.agent("/Applications/Claude.app/Contents/MacOS/Claude"))
+    }
+
+    func testRecentTranscriptCounts() {
+        let now = Date()
+        let t = [(agent: "Claude Code", modified: now.addingTimeInterval(-30)), (agent: "Codex", modified: now.addingTimeInterval(-600))]
+        XCTAssertEqual(AgentDetector.active([], transcripts: t, now: now), ["Claude Code"])
+    }
+
+    func testTranscriptTimesReadsOnlyJsonl() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("tx-\(UUID().uuidString)/.claude/projects")
+        try FileManager.default.createDirectory(at: root.appendingPathComponent("p/s/subagents"), withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root.deletingLastPathComponent().deletingLastPathComponent()) }
+        try Data().write(to: root.appendingPathComponent("p/a.jsonl"))
+        try Data().write(to: root.appendingPathComponent("p/s/subagents/b.jsonl"))
+        try Data().write(to: root.appendingPathComponent("p/notes.txt"))
+        let times = AgentWatcher.transcriptTimes(roots: [root.path])
+        XCTAssertEqual(times.count, 2)
+        XCTAssertTrue(times.allSatisfy { $0.agent == "Claude Code" && abs($0.modified.timeIntervalSinceNow) < 60 })
+    }
+
+    func testAwakeTrackerHoldsUntilIdleThenReleases() {
+        var t = AgentAwakeTracker()
+        let t0 = Date(timeIntervalSince1970: 1_000_000)
+        XCTAssertFalse(t.holds(now: t0, idle: 300))
+        t.update(["Claude Code"], now: t0)
+        t.update(["Claude Code", "swift build"], now: t0 + 100)
+        t.update([], now: t0 + 115)  // a CPU dip between polls
+        t.update(["Claude Code"], now: t0 + 130)
+        let r = t.reasons(now: t0 + 130)
+        XCTAssertEqual(r.map(\.label), ["Claude Code", "swift build"])
+        XCTAssertEqual(r.map(\.seconds), [130, 30])  // the dip kept Claude Code's start time
+        XCTAssertTrue(t.holds(now: t0 + 130 + 299, idle: 300))
+        XCTAssertFalse(t.holds(now: t0 + 130 + 300, idle: 300))
+        XCTAssertEqual(t.reasons(now: t0 + 130 + 300).count, 0)
+        // Back after a long break: the clock restarts.
+        t.update(["Claude Code"], now: t0 + 2000)
+        XCTAssertEqual(t.reasons(now: t0 + 2060).first?.seconds, 60)
     }
 
     func testURLCommands() {
@@ -483,7 +539,9 @@ final class CaffeinateManagerTests: XCTestCase {
 
     override func tearDown() {
         manager.stop()  // also stops the real /usr/bin/caffeinate child
+        manager.awakeWhileAgentsWork = false  // drops the agent hold's caffeinate too
         UserDefaults.standard.removeObject(forKey: "agentIdleMinutes")
+        UserDefaults.standard.removeObject(forKey: "awakeWhileAgentsWork")
         try? FileManager.default.removeItem(at: dir)
     }
 
@@ -648,6 +706,29 @@ final class CaffeinateManagerTests: XCTestCase {
         manager.tick()
         XCTAssertFalse(manager.isActive)
         XCTAssertEqual(manager.history.first?.reason, "Agents idle")
+    }
+
+    /// "Awake while agents work": held while agents work, released N min after, never when off.
+    func testAgentHoldIsOptInAndReleasesAfterIdle() {
+        let t0 = Date()
+        manager.agentsPolled(["Claude Code"], now: t0)
+        XCTAssertFalse(manager.holdingForAgents)  // off by default
+        manager.awakeWhileAgentsWork = true
+        manager.agentIdleMinutes = 5
+        manager.agentsPolled(["Claude Code", "swift build"], now: t0)
+        XCTAssertTrue(manager.holdingForAgents)
+        XCTAssertEqual(manager.agentHoldUntil, t0.addingTimeInterval(300))
+        XCTAssertEqual(Set(manager.agentHoldReasons.map(\.label)), ["Claude Code", "swift build"])
+        manager.agentsPolled([], now: t0 + 299)
+        XCTAssertTrue(manager.holdingForAgents)
+        XCTAssertTrue(manager.agentHoldReasons.isEmpty)  // nothing working; only the idle wait holds it
+        manager.agentsPolled([], now: t0 + 300)
+        XCTAssertFalse(manager.holdingForAgents)
+        XCTAssertNil(manager.agentHoldUntil)
+        manager.agentsPolled(["Codex"], now: t0 + 400)
+        XCTAssertTrue(manager.holdingForAgents)
+        manager.awakeWhileAgentsWork = false
+        XCTAssertFalse(manager.holdingForAgents)
     }
 
     /// Phase 3: each dropout shows in the session summary with its time.

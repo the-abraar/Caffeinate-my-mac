@@ -191,6 +191,18 @@ struct ContentView: View {
         .background(RoundedRectangle(cornerRadius: 12).fill(Color.gray.opacity(0.12)))
     }
 
+    /// "Awake for Claude Code 12m, swift build 3m" while agents work.
+    private var agentHoldText: String {
+        guard manager.awakeWhileAgentsWork else {
+            return "Keeps the Mac awake while Claude Code or Codex works (or runs a build or test), with no session."
+        }
+        guard let until = manager.agentHoldUntil else { return "Watching. No agent is working, so the Mac sleeps normally." }
+        func time(_ s: Int) -> String { s < 60 ? "<1m" : s < 3600 ? "\(s / 60)m" : "\(s / 3600)h\(String(format: "%02d", s % 3600 / 60))m" }
+        let who = manager.agentHoldReasons.map { "\($0.label) \(time($0.seconds))" }.joined(separator: ", ")
+        let release = "Sleeps normally from \(CaffeinateManager.timeFormatter.string(from: until)) if nothing else happens."
+        return who.isEmpty ? "Agents idle. " + release : "Awake for \(who). " + release
+    }
+
     private var sessionDetail: String? {
         var parts: [String] = []
         switch manager.ending {
@@ -359,6 +371,18 @@ struct ContentView: View {
                       systemImage: manager.keepDisplayAwake ? "exclamationmark.triangle.fill" : "lock.display")
                     .font(.caption2)
                     .foregroundStyle(manager.keepDisplayAwake ? .orange : .secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                Toggle("Awake while agents work", isOn: $manager.awakeWhileAgentsWork)
+                    .toggleStyle(.switch)
+                if manager.awakeWhileAgentsWork {
+                    Stepper(value: $manager.agentIdleMinutes, in: 1...60) {
+                        Text("Then sleep after \(manager.agentIdleMinutes) min idle")
+                    }
+                }
+                Text(agentHoldText)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
 
                 Toggle("Auto commute on iPhone hotspot", isOn: $manager.autoCommute)

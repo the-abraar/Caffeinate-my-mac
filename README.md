@@ -40,6 +40,11 @@ until your AI agents finish, with the lid closed in your bag.
 - **Commute**: one click for 45 minutes with the lid closed.
 - **Until agents finish**: stays awake while Claude Code or Codex is working, and ends
   5 minutes (you can change this) after they go idle.
+- **Awake while agents work** (opt-in, Settings): with no session running, keeps the Mac awake
+  whenever Claude Code or Codex is busy (CPU, a recent transcript write, or a `swift build`,
+  `npm test`, `flutter` or `xcodebuild` they started), and lets it sleep the set number of minutes
+  after they stop. The menu shows what is keeping it awake and for how long. Lid closed still
+  needs a lid session.
 - **Until an app quits**: stays awake while a chosen app or process is running.
 - **iPhone hotspot aware**: optionally turns on lid mode by itself when you join your
   iPhone's hotspot while agents are working.
